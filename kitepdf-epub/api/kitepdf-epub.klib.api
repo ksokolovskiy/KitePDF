@@ -487,9 +487,9 @@ final class io.github.yuroyami.kitepdf.epub/EpubRendition { // io.github.yuroyam
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.epub/EpubRendition.toString|toString(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.epub/EpubScriptSession|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.epub/EpubDocument, kotlin/Function1<kotlin/Int, io.github.yuroyami.kitepdf.core.script/KiteScriptEngine>, kotlin/Function2<kotlin/String, kotlin/String, kotlin/Unit> = ..., kotlin/Function0<kotlin/Long>? = ..., kotlin/Int = ..., kotlin/String? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitepdf.core.render/KitePath?>? = ...) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.<init>|<init>(io.github.yuroyami.kitepdf.epub.EpubDocument;kotlin.Function1<kotlin.Int,io.github.yuroyami.kitepdf.core.script.KiteScriptEngine>;kotlin.Function2<kotlin.String,kotlin.String,kotlin.Unit>;kotlin.Function0<kotlin.Long>?;kotlin.Int;kotlin.String?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitepdf.core.render.KitePath?>?){}[0]
 
-final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.epub/EpubScriptSession|null[0]
     final val document // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document|{}document[0]
         final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document.<get-document>|<get-document>(){}[0]
     final val failures // io.github.yuroyami.kitepdf.epub/EpubScriptSession.failures|{}failures[0]

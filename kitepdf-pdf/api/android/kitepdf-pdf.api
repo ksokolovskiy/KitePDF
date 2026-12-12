@@ -589,7 +589,9 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public static final field DEFAULT_FONT_CACHE_BUDGET_BYTES J
 	public static final field DEFAULT_IMAGE_CACHE_BUDGET_BYTES J
 	public static final field DEFAULT_OPERATION_CACHE_BUDGET_BYTES J
+	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
+	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun close ()V
 	public final fun dropDecodedImageCache ()V
 	public final fun dropFontCache ()V
@@ -611,6 +613,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public final fun getBytes ()[B
 	public final fun getCatalog ()Lio/github/yuroyami/kitepdf/core/parser/PdfDictionary;
 	public fun getChapterCount ()I
+	public fun getChapterRevision ()I
 	public final fun getDocumentJavaScripts ()Ljava/util/Map;
 	public final fun getFontCacheBudgetBytes ()J
 	public final fun getFormFields ()Ljava/util/List;
@@ -632,6 +635,9 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public fun getPages ()Ljava/util/List;
 	public final fun getPermissions ()Lio/github/yuroyami/kitepdf/PdfPermissions;
 	public final fun getRawBytes ()[B
+	public fun getReadingFlow ()Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public fun getResolvesHrefs ()Z
+	public fun getResourceRevision ()I
 	public final fun getSignatures ()Ljava/util/List;
 	public final fun getStructureTree ()Ljava/util/List;
 	public final fun getTrailer ()Lio/github/yuroyami/kitepdf/core/parser/PdfDictionary;
@@ -645,11 +651,15 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
 	public final fun isEncrypted ()Z
+	public fun isLinear (I)Z
+	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
 	public fun keepChapters (Ljava/util/Set;)V
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
+	public fun markupErrors (I)Ljava/util/List;
+	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun pageCountIn (I)I
 	public fun pageIndexOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Ljava/lang/Integer;
@@ -659,10 +669,12 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public fun resolve (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;)Lio/github/yuroyami/kitepdf/core/parser/PdfObject;
 	public final fun resolveDestination (Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)Lio/github/yuroyami/kitepdf/PdfDestination;
 	public final fun setFontCacheBudgetBytes (J)V
+	public fun setFragment (ILjava/lang/String;)V
 	public final fun setImageCacheBudgetBytes (J)V
 	public final fun setLayers (Lio/github/yuroyami/kitepdf/PdfOptionalContent;)V
 	public final fun setOperationCacheBudgetBytes (J)V
 	public final fun setWarnings (Lio/github/yuroyami/kitepdf/core/KiteWarningListener;)V
+	public fun spreadSideOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;Z)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;II)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun topOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Ljava/lang/Double;
@@ -966,6 +978,7 @@ public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitep
 	public final fun getBleedBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getCloseAction ()Lio/github/yuroyami/kitepdf/PdfAction;
 	public final fun getContentBytes ()[B
+	public fun getContentVersion ()I
 	public final fun getCropBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getDisplayBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun getDisplayHeight ()D
