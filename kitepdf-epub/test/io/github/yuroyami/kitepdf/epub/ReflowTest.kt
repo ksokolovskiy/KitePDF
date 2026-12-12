@@ -48,27 +48,16 @@ class ReflowTest {
     }
 
     @Test
-    fun convenience_reflow_clears_old_page_start_but_explicit_settings_keep_it() {
+    fun only_an_explicit_cursor_anchors_a_new_layout() {
         val cursor = KiteBookmark.Flow(chapter = 0, charOffset = 20)
-        val doc = EpubDocument.open(longBook, EpubSettings(pageStart = cursor))
-        assertNotNull(doc)
-
-        val larger = doc.withFontSize(24.0)
-        val narrower = doc.withPageSize(220.0, 800.0)
-        val inset = doc.withMargin(8.0)
-        assertEquals(null, larger.settings.pageStart)
-        assertEquals(null, narrower.settings.pageStart)
-        assertEquals(null, inset.settings.pageStart)
-        assertEquals(24.0, larger.settings.fontSize)
-        assertEquals(220.0, narrower.settings.pageWidth)
-        assertEquals(8.0, inset.settings.margin)
-        assertEquals(cursor, doc.settings.pageStart, "helpers must not mutate the source settings")
-
-        val explicit = doc.withSettings(doc.settings.copy(fontSize = 24.0))
-        assertEquals(cursor, explicit.settings.pageStart, "explicit settings retain the requested cursor")
-        val nextCursor = KiteBookmark.Flow(chapter = 0, charOffset = 80)
-        val moved = doc.withSettings(doc.settings.copy(pageStart = nextCursor))
-        assertEquals(nextCursor, moved.settings.pageStart)
+        val base = EpubDocument.open(longBook)
+        val anchored = base.withSettings(base.settings, cursor)
+        val recolored = anchored.withSettings(anchored.settings.copy(textColor = io.github.yuroyami.kitepdf.core.render.RgbColor(0.0, 0.0, 0.0)))
+        val fresh = anchored.withSettings(recolored.settings, cursor)
+        try {
+            assertEquals(cursor, anchored.bookmarkOf(anchored.locate(cursor)))
+            assertEquals(base.bookmarkOf(base.locate(cursor)), recolored.bookmarkOf(recolored.locate(cursor)))
+            assertEquals(cursor, fresh.bookmarkOf(fresh.locate(cursor)))
+        } finally { fresh.close(); recolored.close(); anchored.close(); base.close() }
     }
-
 }

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `EpubSettings.pageStart` optionally starts a page at a source-text cursor after reflow. Earlier
+- `EpubDocument.withSettings(settings, pageStart)` optionally anchors one reflow at a source-text cursor. Earlier
   content stays on preceding pages, and the default pagination is unchanged (#1030).
 
 - `runCancellableDecodes` in `kitepdf-core`: an image decode inside it stops once its `KiteCancellation`

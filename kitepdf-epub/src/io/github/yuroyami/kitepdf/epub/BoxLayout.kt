@@ -1950,7 +1950,7 @@ internal class BoxLayout(
             (contentW - l - r).coerceAtLeast(1.0)
         }
         val ends = ArrayList<KiteLineEnd>()
-        val readerStarts = HashSet<Int>()
+        val readerStarts = HashMap<Int, Int>()
         val cellLines = wrap(
             tokenize(runs, style.hyphensAuto, contentW, bidiLevels(runs, baseLevel), inlineImageRoom(style), pageStartOffset), contentW, preserve, availAt,
             // Negative (hanging) indents keep today's behaviour: only a
@@ -1964,9 +1964,9 @@ internal class BoxLayout(
         // A cursor on collapsed space still belongs to the new page, even
         // though its first painted cell follows that space in the source.
         // The first line owns the block's leading invisible characters.
-        if (pageStartOffset != null) for (i in readerStarts) if (i in starts.indices && i > 0) {
-            val delta = starts[i] - pageStartOffset
-            starts[i] = pageStartOffset
+        for ((i, offset) in readerStarts) if (i in starts.indices && i > 0) {
+            val delta = starts[i] - offset
+            starts[i] = offset
             lengths[i] += delta
             lengths[i - 1] -= delta
         }
@@ -2386,7 +2386,7 @@ internal class BoxLayout(
         }
         object Break : Token()
         /** A reader's page cursor, not a character or an authored hard line break. */
-        object PageStart : Token()
+        class PageStart(val offset: Int) : Token()
     }
 
     /**
@@ -2712,9 +2712,6 @@ internal class BoxLayout(
             }
             var at = 0
             while (at < run.text.length) {
-                // Source offsets count code points, not UTF-16 code units. This
-                // boundary shapes each side independently without a sentinel.
-                if (srcAt == pageStartOffset) { endWord(); tokens.add(Token.PageStart) }
                 val cp = codePointAt(run.text, at)
                 val level = levelsOfRun?.get(at) ?: 0
                 val src = srcAt++
@@ -2797,6 +2794,23 @@ internal class BoxLayout(
         }
         endWord()
         padBoxes(tokens, contentW)
+        if (pageStartOffset != null) {
+            val source = runs.flatMap { codePointsOf(it.text).asList() }
+            var offset = pageStartOffset
+            while (offset > 0 && offset < source.size && tiedToPrevious(source[offset - 1], source[offset])) offset--
+            // Insert the break outside the shaped word. A bookmark can point into
+            // a hyphenated word, a ligature or a grapheme split across style runs.
+            for ((i, token) in tokens.withIndex()) {
+                if (token !is Token.Word) continue
+                val first = token.cells.minOfOrNull { if (it.src < 0) Int.MAX_VALUE else it.src } ?: continue
+                if (first == Int.MAX_VALUE) continue
+                val end = token.cells.maxOf { it.src + (it.text?.let(::codePointCount) ?: 1) }
+                if (offset < end) {
+                    tokens.add(i, Token.PageStart(minOf(offset, first)))
+                    break
+                }
+            }
+        }
         return tokens
     }
 
@@ -2814,7 +2828,7 @@ internal class BoxLayout(
             val cells = when (t) {
                 is Token.Word -> t.cells
                 is Token.Space -> listOf(t.cell)
-                Token.Break, Token.PageStart -> emptyList()
+                Token.Break, is Token.PageStart -> emptyList()
             }
             for (c in cells) {
                 val b = c.box ?: continue
@@ -3078,7 +3092,7 @@ internal class BoxLayout(
         firstLineIndent: Double = 0.0,
         /** Receives how each line ends, one entry per line, for copied text (#438). */
         ends: MutableList<KiteLineEnd>? = null,
-        readerStarts: MutableSet<Int>? = null,
+        readerStarts: MutableMap<Int, Int>? = null,
     ): List<List<Cell>> {
         val lines = ArrayList<List<Cell>>()
         var line = ArrayList<Cell>()
@@ -3102,7 +3116,7 @@ internal class BoxLayout(
                 if (line.isNotEmpty()) {
                     commit(if (pendingSpaces.isNotEmpty() || isGap(line.last().cp)) KiteLineEnd.SPACE else KiteLineEnd.NONE)
                 }
-                readerStarts?.add(lines.size)
+                readerStarts?.set(lines.size, tok.offset)
             }
             is Token.Space -> when {
                 preserve -> {

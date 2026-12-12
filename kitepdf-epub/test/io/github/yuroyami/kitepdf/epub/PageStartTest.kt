@@ -2,6 +2,8 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.KiteLineEnd
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,6 +11,8 @@ import kotlin.test.assertTrue
 
 /** Reader-selected fragmentation keeps the source intact and the first visible text at the cursor. */
 class PageStartTest {
+    init { registerBundledHyphenation() }
+
     private val prefix = (0 until 90).joinToString(" ") { "prefix${it.toString().padStart(3, '0')}" } + " "
     private val target = "ReaderCursorHere emoji 😀 styled bold text continues with the same source identity. "
     private val suffix = (0 until 120).joinToString(" ") { "suffix${it.toString().padStart(3, '0')}" }
@@ -19,6 +23,11 @@ class PageStartTest {
         "<p>Other chapter must remain unlaid.</p>",
     ))
     private val settings = EpubSettings(pageWidth = 240.0, pageHeight = 250.0, margin = 12.0, fontSize = 14.0, hyphenate = false)
+    private fun anchored(bytes: ByteArray, mark: KiteBookmark.Flow): EpubDocument {
+        val base = EpubDocument.open(bytes, settings)
+        try { return base.withSettings(settings, mark) } finally { base.close() }
+    }
+
     private fun compact(s: String) = s.replace(Regex("\\s+"), "")
     private fun allText(doc: EpubDocument): String = (0 until doc.pageCountIn(0)).joinToString("") { p ->
         doc.page(KiteLocation(0, p)).textContent().blocks.flatMap { it.lines }.joinToString("") { it.text }
@@ -27,7 +36,7 @@ class PageStartTest {
         .textContent().blocks.flatMap { it.lines }.joinToString("") { it.text }.trimStart()
 
     @Test fun cursor_starts_a_real_page_without_losing_prefix_or_suffix() {
-        val doc = EpubDocument.open(bytes, settings.copy(pageStart = anchor))
+        val doc = anchored(bytes, anchor)
         try {
             assertFalse(doc.isChapterReady(0))
             assertFalse(doc.isChapterReady(1))
@@ -49,7 +58,7 @@ class PageStartTest {
         val expectedRange = base.textRangeOf(anchor, KiteBookmark.Flow(0, anchor.charOffset + 15))!!
         try {
             for ((geometry, font) in listOf(240.0 to 250.0 to 14.0, 540.0 to 190.0 to 14.0, 240.0 to 250.0 to 18.0, 240.0 to 250.0 to 14.0)) {
-                val doc = base.withSettings(settings.copy(pageWidth = geometry.first, pageHeight = geometry.second, fontSize = font, pageStart = anchor))
+                val doc = base.withSettings(settings.copy(pageWidth = geometry.first, pageHeight = geometry.second, fontSize = font), anchor)
                 try {
                     assertEquals(anchor, doc.bookmarkOf(doc.locate(anchor)))
                     assertTrue(firstText(doc, anchor).startsWith("ReaderCursorHere"))
@@ -62,14 +71,14 @@ class PageStartTest {
         } finally { base.close() }
     }
 
-    @Test fun a_mid_word_and_non_bmp_cursor_does_not_split_utf16_or_change_offsets() {
+    @Test fun a_mid_word_cursor_after_non_bmp_text_moves_to_the_word_start() {
         val own = "before 😀 abcdEFGH after " + suffix
         val at = codePointCount("before 😀 abcd")
         val mark = KiteBookmark.Flow(0, at)
-        val doc = EpubDocument.open(EpubFixtures.epub("<p>$own</p>"), settings.copy(pageStart = mark))
+        val doc = anchored(EpubFixtures.epub("<p>$own</p>"), mark)
         try {
-            assertEquals(mark, doc.bookmarkOf(doc.locate(mark)))
-            assertTrue(firstText(doc, mark).startsWith("EFGH"))
+            assertEquals(KiteBookmark.Flow(0, codePointCount("before 😀 ")), doc.bookmarkOf(doc.locate(mark)))
+            assertTrue(firstText(doc, mark).startsWith("abcdEFGH"))
             assertEquals(compact(own), compact(allText(doc)))
         } finally { doc.close() }
     }
@@ -77,14 +86,14 @@ class PageStartTest {
     @Test fun collapsed_space_cursor_and_paragraph_boundary_keep_source_identity() {
         val boundary = codePointCount(prefix.trimEnd())
         val mark = KiteBookmark.Flow(0, boundary)
-        val doc = EpubDocument.open(bytes, settings.copy(pageStart = mark))
+        val doc = anchored(bytes, mark)
         try {
             assertEquals(mark, doc.bookmarkOf(doc.locate(mark)))
             assertTrue(firstText(doc, mark).startsWith("ReaderCursorHere"))
             assertEquals(compact(text), compact(allText(doc)))
         } finally { doc.close() }
         val paragraphs = EpubFixtures.epub("<p>${prefix.trimEnd()}</p><p>$target$suffix</p>")
-        val next = EpubDocument.open(paragraphs, settings.copy(pageStart = mark))
+        val next = anchored(paragraphs, mark)
         try {
             assertEquals(mark, next.bookmarkOf(next.locate(mark)))
             assertTrue(firstText(next, mark).startsWith("ReaderCursorHere"))
@@ -93,7 +102,7 @@ class PageStartTest {
 
     @Test fun default_and_out_of_range_settings_keep_original_pagination() {
         val base = EpubDocument.open(bytes, settings)
-        val off = base.withSettings(settings.copy(pageStart = KiteBookmark.Flow(0, Int.MAX_VALUE)))
+        val off = base.withSettings(settings, KiteBookmark.Flow(0, Int.MAX_VALUE))
         try {
             assertEquals(base.pageCountIn(0), off.pageCountIn(0))
             assertEquals(allText(base), allText(off))
@@ -104,8 +113,8 @@ class PageStartTest {
     @Test fun sibling_documents_do_not_share_reader_boundaries() {
         val base = EpubDocument.open(bytes, settings)
         val secondAnchor = KiteBookmark.Flow(0, anchor.charOffset + codePointCount(target))
-        val first = base.withSettings(settings.copy(pageStart = anchor))
-        val second = base.withSettings(settings.copy(pageWidth = 540.0, pageStart = secondAnchor))
+        val first = base.withSettings(settings, anchor)
+        val second = base.withSettings(settings.copy(pageWidth = 540.0), secondAnchor)
         try {
             val normalPages = base.pageCountIn(0)
             val normalText = allText(base)
@@ -131,7 +140,7 @@ class PageStartTest {
         )
         for ((index, body) in bodies.withIndex()) {
             val base = EpubDocument.open(EpubFixtures.epub(body), settings)
-            val anchored = base.withSettings(settings.copy(pageStart = anchor))
+            val anchored = base.withSettings(settings, anchor)
             try {
                 assertEquals(base.pageCountIn(0), anchored.pageCountIn(0), "Fallback case $index")
                 assertEquals(allText(base), allText(anchored), "Fallback text case $index")
@@ -142,8 +151,8 @@ class PageStartTest {
             } finally { anchored.close(); base.close() }
         }
         val scrolled = EpubDocument.open(bytes, settings.copy(scrolled = true))
-        val anchoredScroll = scrolled.withSettings(settings.copy(scrolled = true, pageStart = anchor))
-        val fragment = scrolled.withSettings(settings.copy(pageStart = anchor.copy(fragment = "target")))
+        val anchoredScroll = scrolled.withSettings(settings.copy(scrolled = true), anchor)
+        val fragment = scrolled.withSettings(settings, anchor.copy(fragment = "target"))
         val normal = scrolled.withSettings(settings)
         try {
             assertEquals(scrolled.pageCountIn(0), anchoredScroll.pageCountIn(0))
@@ -157,7 +166,7 @@ class PageStartTest {
         val before = "Two words "
         val markup = "<p style=\"margin:0;text-align:justify\">$before$target$suffix</p>"
         val mark = KiteBookmark.Flow(0, codePointCount(before))
-        val doc = EpubDocument.open(EpubFixtures.epub(markup), settings.copy(pageStart = mark))
+        val doc = anchored(EpubFixtures.epub(markup), mark)
         val reference = EpubDocument.open(EpubFixtures.epub("<p style=\"margin:0;text-align:justify\">Two words</p>"), settings)
         fun paintedEnd(line: PositionedLine) = line.runs.filter { !it.isAnnotation }.maxOf { run ->
             run.x + run.glyphs.sumOf { it.advanceWidth } * run.fontSize / run.unitsPerEm
@@ -174,31 +183,6 @@ class PageStartTest {
         } finally { reference.close(); doc.close() }
     }
 
-    @Test fun restoring_a_hyphenated_page_boundary_retains_the_previous_hyphen() {
-        val ownSettings = settings.copy(pageWidth = 120.0, pageHeight = 75.0, margin = 10.0, hyphenate = true)
-        val ownText = "hyphenation representation extraordinary typography ".repeat(30)
-        val base = EpubDocument.open(EpubFixtures.epub("<p style=\"margin:0;hyphens:auto\">$ownText</p>", language = "en"), ownSettings)
-        fun lineText(line: PositionedLine) = line.runs.filter { !it.isAnnotation }.flatMap { it.glyphs }.joinToString("") { it.text }
-        try {
-            val boundary = (1 until base.pageCountIn(0)).firstOrNull { page ->
-                lineText(base.render(0, page - 1).lines.last()).endsWith("-")
-            }
-            assertTrue(boundary != null, "The fixture must create a real automatically hyphenated page boundary")
-            val page = checkNotNull(boundary)
-            val mark = base.bookmarkOf(KiteLocation(0, page))
-            val expectedEnd = lineText(base.render(0, page - 1).lines.last())
-            val expectedStart = lineText(base.render(0, page).lines.first())
-            val restored = base.withSettings(ownSettings.copy(pageStart = mark))
-            try {
-                val at = restored.locate(mark)
-                assertEquals(mark, restored.bookmarkOf(at))
-                assertEquals(expectedEnd, lineText(restored.render(0, at.page - 1).lines.last()),
-                    "Reusing the same settings and bookmark must preserve the synthetic hyphen")
-                assertEquals(expectedStart, lineText(restored.render(0, at.page).lines.first()))
-            } finally { restored.close() }
-        } finally { base.close() }
-    }
-
     @Test fun invisible_prefixes_do_not_shorten_the_source_or_repair_later_ranges() {
         for (invisible in listOf("\u200B", "\u00AD")) {
             val first = invisible + "Visible opening words remain in the source. "
@@ -207,7 +191,7 @@ class PageStartTest {
             val mark = KiteBookmark.Flow(0, 1)
             val rangeStart = KiteBookmark.Flow(0, codePointCount(first))
             val saved = base.textRangeOf(rangeStart, KiteBookmark.Flow(0, rangeStart.charOffset + codePointCount(later)))!!
-            val restored = base.withSettings(settings.copy(pageStart = mark))
+            val restored = base.withSettings(settings, mark)
             fun sourceLength(doc: EpubDocument) = (0 until doc.pageCountIn(0)).sumOf { page ->
                 doc.render(0, page).lines.sumOf { it.sourceLength }
             }
@@ -219,5 +203,54 @@ class PageStartTest {
                 assertTrue(firstText(restored, mark).startsWith("Visible"))
             } finally { restored.close(); base.close() }
         }
+    }
+    @Test fun a_hyphenated_bookmark_keeps_a_whole_word_with_or_without_width_or_font_changes() {
+        val original = settings.copy(pageWidth = 120.0, pageHeight = 75.0, margin = 10.0, hyphenate = true)
+        val words = "hyphenation representation extraordinary typography ".repeat(30)
+        val book = EpubDocument.open(EpubFixtures.epub("<p style=\"margin:0;hyphens:auto\">$words</p>", language = "en"), original)
+        try {
+            val page = (1 until book.pageCountIn(0)).first { p ->
+                book.render(0, p - 1).lines.last().end == KiteLineEnd.HYPHEN
+            }
+            val mark = book.bookmarkOf(KiteLocation(0, page))
+            val wordStart = words.lastIndexOf(' ', mark.charOffset - 1) + 1
+            val expected = words.substring(wordStart).substringBefore(' ')
+            assertTrue(wordStart < mark.charOffset)
+            for (geometry in listOf(120.0, 150.0, 180.0, 240.0).map { original.copy(pageWidth = it) } + original.copy(fontSize = 12.0)) {
+                val reflowed = book.withSettings(geometry, mark)
+                try {
+                    val at = reflowed.locate(mark)
+                    assertEquals(KiteBookmark.Flow(0, wordStart), reflowed.bookmarkOf(at), "$geometry")
+                    assertTrue(firstText(reflowed, mark).startsWith(expected.take(4)), "The page must start at the word even if it wraps again: \$geometry")
+                } finally { reflowed.close() }
+            }
+        } finally { book.close() }
+    }
+
+    @Test fun a_cursor_before_a_combining_accent_keeps_the_grapheme_intact() {
+        val opening = "Before cafe\u0301 after. "
+        val mark = KiteBookmark.Flow(0, codePointCount("Before cafe"))
+        val book = EpubDocument.open(EpubFixtures.epub("<p>Before cafe<span style=\"color:red\">\u0301</span> after. $suffix</p>"), settings)
+        val reflowed = book.withSettings(settings.copy(pageWidth = 180.0), mark)
+        try {
+            assertEquals(KiteBookmark.Flow(0, codePointCount("Before ")), reflowed.bookmarkOf(reflowed.locate(mark)))
+            assertTrue(firstText(reflowed, mark).startsWith("cafe\u0301"))
+            assertEquals(compact(opening + suffix), compact(allText(reflowed)))
+        } finally { reflowed.close(); book.close() }
+    }
+    @Test fun a_cursor_in_a_word_spanning_many_pages_resolves_to_its_start() {
+        val before = "Before this word "
+        val word = "representation".repeat(16)
+        val mark = KiteBookmark.Flow(0, codePointCount(before + word.take(120)))
+        val narrow = settings.copy(pageWidth = 90.0, pageHeight = 55.0)
+        val base = EpubDocument.open(EpubFixtures.epub("<p style=\"overflow-wrap:anywhere\">$before$word</p>"), narrow)
+        val reflowed = base.withSettings(narrow, mark)
+        try {
+            val at = reflowed.locate(mark)
+            assertTrue(at.page > 0)
+            assertEquals(KiteBookmark.Flow(0, codePointCount(before)), reflowed.bookmarkOf(at))
+            assertTrue(firstText(reflowed, mark).startsWith("rep"))
+            assertEquals(compact(before + word), compact(allText(reflowed)))
+        } finally { reflowed.close(); base.close() }
     }
 }

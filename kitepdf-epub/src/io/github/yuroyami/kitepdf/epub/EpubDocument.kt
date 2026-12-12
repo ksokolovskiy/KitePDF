@@ -78,6 +78,7 @@ public class EpubDocument internal constructor(
     private val parsed: ParsedEpub,
     /** Page size, font size and margin. Change at runtime via [withSettings]. */
     public val settings: EpubSettings,
+    private val pageStart: KiteBookmark.Flow? = null,
 ) : KiteDocument {
 
     internal val zip: ZipReader get() = parsed.zip
@@ -765,6 +766,7 @@ public class EpubDocument internal constructor(
         val startYs: DoubleArray,
         /** Characters of text on each page, the unit a flow bookmark counts in. */
         val textLengths: IntArray,
+        val readerStartPage: Int,
         /** Element ids in the chapter with their document-space y, in tree order. */
         val anchors: List<Pair<String, Double>>,
         /** Document-space y of the chapter root, where a link to the spine item lands. */
@@ -1054,30 +1056,14 @@ public class EpubDocument internal constructor(
                         checkNotNull(root), settings.pageWidth, settings.pageHeight, settings.margin,
                         vertical = vertical, verticalLr = verticalLr, hits = hits,
                     )
-                    // Reader-origin fragmentation: identify the exact cursor in
-                    // the chapter's unmodified source stream, then lay that
-                    // chapter out again with a line and page boundary there.
-                    // EPUB 3.3, 8.2.2.1 describes reflowable layout; this cursor is a reader policy.
-                    val cursor = settings.pageStart
+                    // A reader-selected break for paginated reflowable text (EPUB 3.3, 8.3).
+                    val cursor = pageStart
                     if (!vertical && !isScrolled(chapter) && cursor != null &&
                         cursor.chapter == chapter && cursor.fragment == null && cursor.charOffset > 0
                     ) {
                         val anchor = pageStartBox(checkNotNull(root), pages, cursor.charOffset)
                         if (anchor != null) {
-                            val (line, offset) = anchor
-                            val owner = checkNotNull(line.owner)
-                            val previous = owner.lines.getOrNull(line.ownerIndex - 1)
-                            // A cursor already at a hyphenated wrap needs only a page break.
-                            // Keep the shaped word and its discretionary hyphen from this layout.
-                            if (offset == line.sourceStart && previous?.end == KiteLineEnd.HYPHEN) {
-                                line.readerPageStart = true
-                                finish(Paginator.paginate(
-                                    checkNotNull(root), settings.pageWidth, settings.pageHeight, settings.margin,
-                                    hits = hits,
-                                ))
-                                return true
-                            }
-                            owner.pageStartOffset = offset
+                            anchor.first.pageStartOffset = anchor.second
                             run = BoxLayout(
                                 image, svg, pageContentHeight, fonts, languageFor(chapter),
                                 settings.lineHeightScale, isSvg = parsed::namesSvg,
@@ -1115,7 +1101,7 @@ public class EpubDocument internal constructor(
     }
 
     /** A top-level text cursor; atomic/table/column content keeps its normal pagination. */
-    private fun pageStartBox(root: BlockBox, pages: List<PageRender>, offset: Int): Pair<PositionedLine, Int>? {
+    private fun pageStartBox(root: BlockBox, pages: List<PageRender>, offset: Int): Pair<TextBlockBox, Int>? {
         val allowed = HashSet<TextBlockBox>()
         fun visit(box: LayoutBox) {
             when (box) {
@@ -1132,7 +1118,7 @@ public class EpubDocument internal constructor(
         for (page in pages) for (line in page.lines) {
             if (offset < seen + line.sourceLength) {
                 val owner = line.owner ?: return null
-                return if (owner in allowed) line to (line.sourceStart + offset - seen) else null
+                return if (owner in allowed) owner to (line.sourceStart + offset - seen) else null
             }
             seen += line.sourceLength
         }
@@ -1334,6 +1320,7 @@ public class EpubDocument internal constructor(
             pageCount = pages.size,
             startYs = DoubleArray(pages.size) { pages[it].startY },
             textLengths = IntArray(pages.size) { textLengthOf(pages[it]) },
+            readerStartPage = if (pageStart == null) -1 else pages.indexOfFirst { page -> page.lines.any { it.readerPageStart } },
             anchors = anchors,
             rootY = laid.root.y,
             pageWidth = pages.firstOrNull()?.pageWidth ?: settings.pageWidth,
@@ -1549,20 +1536,32 @@ public class EpubDocument internal constructor(
     /**
      * A copy of this book re-laid-out with new [settings], reusing the parse (no
      * re-unzip / re-parse of HTML, CSS or fonts). Use for reader controls that
-     * change font size, margins or page size at runtime, much cheaper than [open]. The supplied [EpubSettings.pageStart] is applied
-     * unchanged; capture a new visible-page cursor for each anchored reflow.
+     * change font size, margins or page size at runtime, much cheaper than [open].
      */
-    public fun withSettings(settings: EpubSettings): EpubDocument = EpubDocument(parsed, settings)
+    public fun withSettings(settings: EpubSettings): EpubDocument = withSettings(settings, null)
 
-    /** Shorthand for [withSettings] changing the body font size and clearing the one-layout page-start cursor. */
-    public fun withFontSize(fontSize: Double): EpubDocument = withSettings(settings.copy(fontSize = fontSize, pageStart = null))
+    /**
+     * Reflow with an optional [pageStart] for this layout. In horizontal paginated body text,
+     * the cursor starts a new page at a safe word boundary. A cursor inside a word moves back
+     * to its start. [locate] of the supplied cursor returns that page, even when the word
+     * spans several pages at the new size. Earlier text stays on preceding pages.
+     *
+     * Fixed, scrolled, vertical, table, float, column and atomic inline targets keep ordinary
+     * pagination. Fragments and out-of-range offsets are ignored. Only the target chapter is
+     * anchored. See [EPUB 3.3, 8.3](https://www.w3.org/TR/epub-33/#sec-reflowable-layouts).
+     */
+    public fun withSettings(settings: EpubSettings, pageStart: KiteBookmark.Flow?): EpubDocument =
+        EpubDocument(parsed, settings, pageStart)
 
-    /** Shorthand for [withSettings] changing the page size and clearing the one-layout page-start cursor. */
+    /** Shorthand for [withSettings] changing only the body font size (points). */
+    public fun withFontSize(fontSize: Double): EpubDocument = withSettings(settings.copy(fontSize = fontSize))
+
+    /** Shorthand for [withSettings] changing the page size, e.g. on resize / rotation. */
     public fun withPageSize(pageWidth: Double, pageHeight: Double): EpubDocument =
-        withSettings(settings.copy(pageWidth = pageWidth, pageHeight = pageHeight, pageStart = null))
+        withSettings(settings.copy(pageWidth = pageWidth, pageHeight = pageHeight))
 
-    /** Shorthand for [withSettings] changing the margin and clearing the one-layout page-start cursor. */
-    public fun withMargin(margin: Double): EpubDocument = withSettings(settings.copy(margin = margin, pageStart = null))
+    /** Shorthand for [withSettings] changing only the page margin (points). */
+    public fun withMargin(margin: Double): EpubDocument = withSettings(settings.copy(margin = margin))
 
     /**
      * Find [needle] across the book, lazily page by page (a UI can show
@@ -1702,6 +1701,7 @@ public class EpubDocument internal constructor(
             val y = anchorYIn(summary, id)
             if (y != null) return KiteLocation(chapter, localPageOf(summary, y))
         }
+        if (flow == pageStart && summary.readerStartPage >= 0) return KiteLocation(chapter, summary.readerStartPage)
         if (flow.charOffset <= 0) return KiteLocation(chapter, 0)
         var seen = 0
         for (i in 0..last) {
@@ -2304,17 +2304,6 @@ public data class EpubSettings(
      * writing is always cut into pages, and a pre-paginated chapter is always one page.
      */
     val scrolled: Boolean? = null,
-    /**
-     * Reader-selected first text cursor for one chapter. Null preserves ordinary pagination.
-     * In horizontal reflowable body text, the cursor starts a new line and page;
-     * earlier content stays on preceding pages, whose last page may be shorter.
-     * Source offsets and the DOM do not change. Only this chapter is anchored,
-     * and other chapters remain lazy. Fixed, scrolled, vertical,
-     * table, float, column and atomic inline targets keep ordinary pagination.
-     * Fragments and out-of-range offsets are ignored. See EPUB 3.3, 8.3 (Reflowable layouts):
-     * https://www.w3.org/TR/epub-33/#sec-reflowable-layouts. The cursor policy is not an EPUB requirement.
-     */
-    val pageStart: KiteBookmark.Flow? = null,
 ) {
     init {
         require(layoutCacheBytes >= 0L) { "layoutCacheBytes must be >= 0" }

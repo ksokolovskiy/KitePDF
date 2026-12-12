@@ -180,7 +180,6 @@ val night = book.withSettings(
 | Setting | What it does |
 | --- | --- |
 | `pageWidth`, `pageHeight`, `fontSize`, `margin` | The page size and the body text size, in points, and the page margin |
-| `pageStart` | Optional `KiteBookmark.Flow` source cursor at the start of a page in horizontal reflowable body text. Null keeps ordinary pagination; the preceding page may be shorter. |
 | `fontFamily` | Replaces the publisher's fonts with a serif, sans-serif or monospace font |
 | `lineHeightScale` | Multiplies the line height |
 | `textColor` and `backgroundColor` | Replace the colors of the text and the page |
@@ -193,14 +192,15 @@ val night = book.withSettings(
 
 `withSettings`, and the shorthands `withFontSize`, `withPageSize` and `withMargin`, lay out the book again without a new parse. The new document shares the archive, the DOM, the CSS and the fonts, so a font size slider stays fast on a large book.
 
-The shorthand helpers clear `pageStart`: it is a cursor for one reflow, and reusing it after the reader moves would anchor an old page. `withSettings` applies the supplied `pageStart` unchanged. To keep the first visible text at the top after a settings change, capture the current page bookmark and pass it explicitly:
+Pass the current page bookmark separately to anchor one reflow:
 
 ```kotlin
 val mark = state.currentBookmark() as? KiteBookmark.Flow
-val resized = book.withSettings(book.settings.copy(fontSize = 16.0, pageStart = mark))
+val resized = book.withSettings(book.settings.copy(fontSize = 16.0), pageStart = mark)
+val location = mark?.let(resized::locate)
 ```
 
-This cursor policy is opt-in and does not alter source offsets or the DOM. Unsupported layouts keep ordinary pagination; see [EPUB 3.3, Reflowable layouts](https://www.w3.org/TR/epub-33/#sec-reflowable-layouts).
+A cursor inside a word moves back to that word's start, so the new page does not begin with half a word or an unattached accent. The preceding page may be shorter. A later settings change uses ordinary pagination unless it receives a new cursor. Unsupported layouts keep ordinary pagination. See [EPUB 3.3, Reflowable layouts](https://www.w3.org/TR/epub-33/#sec-reflowable-layouts).
 
 ### Memory
 
